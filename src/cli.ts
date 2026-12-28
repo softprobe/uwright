@@ -2,17 +2,14 @@
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { applyHeaded, parseCliArgs } from './cli-args.js';
 import { diffLocks } from './diff.js';
 import { recoverE2ELocks } from './e2e-lock.js';
-import { runE2E } from './e2e-runner.js';
 import { e2eLockStatus } from './e2e-status.js';
 import { assertFresh, getLock, migrateLegacyLocks, readLocks, recoverLocks } from './lock.js';
-import { startMcp } from './mcp.js';
 import { FlowError } from './model.js';
-import { type Mode, Runner } from './runner.js';
-import { Watch } from './watch.js';
+import type { Mode } from './runner.js';
 import { loadWorkspace } from './workspace.js';
 
 const execFileAsync = promisify(execFile);
@@ -35,9 +32,12 @@ const help = `Uwright
 
 Usage: uwright <command>
 
+  agent --help          Author, validate and run driver-native plans
   init                  Create a starter workspace
   validate              Validate Markdown and configuration
+  watch [--author codex] [--author claude] [--driver native|playwright|e2e|maestro] [--mode strict|heal] [--headed]
   watch <flow> [--mode strict|heal] [--headed]
+  watch <file.plan.json> [--headed]   Review and run a trusted web plan
   run [flow] [--mode strict|heal|record|off] [--headed]
   lock status           Show lock coverage and drift
   lock diff             Compare locks with Git HEAD
@@ -107,17 +107,66 @@ async function main() {
     process.stdout.write(help);
     return;
   }
+  if (cmd === 'agent') {
+    const { runAgentCli } = await import('./agent-cli.js');
+    await runAgentCli(args);
+    return;
+  }
   if (cmd === 'init') {
     await init();
     return;
   }
   if (cmd === 'mcp') {
+    const { startMcp } = await import('./mcp.js');
     await startMcp();
     return;
   }
   const ws = await loadWorkspace();
   if (cmd === 'watch') {
-    const { headed, modeSpecified, mode: modeArg, selected } = parseCliArgs(args);
+    const parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        author: { type: 'string', multiple: true },
+        driver: { type: 'string' },
+        mode: { type: 'string' },
+        headed: { type: 'boolean' },
+      },
+    });
+    const [selected] = parsed.positionals;
+    const { driver, author, mode: modeArg, headed = false } = parsed.values;
+    const modeSpecified = modeArg !== undefined;
+    if (parsed.positionals.length > 1 || (selected && (author || driver)))
+      throw new FlowError('CONFIG_ERROR', 'Use coding agents and driver selection with suite Watch.');
+    if (!selected) {
+      const { watchSuite } = await import('./suite-watch.js');
+      const { driverSchema } = await import('./agent-plan.js');
+      if (modeSpecified && modeArg !== 'heal' && modeArg !== 'strict')
+        throw new FlowError('CONFIG_ERROR', 'Watch mode must be heal or strict');
+      const { url } = await watchSuite({
+        driver: driver === undefined || driver === 'native' ? driver : driverSchema.parse(driver),
+        mode: modeArg,
+        authors: author ? await (await import('./suite-authors.js')).cliAuthors(author) : undefined,
+        headed,
+      });
+      process.stdout.write(
+        `Watch: ${url}\nReview the selected cases and code before starting. Press Ctrl-C to stop the watch server.\n`,
+      );
+      await openWatch(url);
+      return;
+    }
+    if (selected.endsWith('.plan.json')) {
+      if (modeSpecified) throw new FlowError('CONFIG_ERROR', 'The --mode option is only for Markdown Watch.');
+      const { watchAgentPlan } = await import('./agent-watch.js');
+      const { url } = await watchAgentPlan({ plan: selected, headed });
+      process.stdout.write(
+        `Watch: ${url}\nReview the generated code before starting. Press Ctrl-C to stop the watch server.\n`,
+      );
+      await openWatch(url);
+      return;
+    }
+    const { runE2E } = await import('./e2e-runner.js');
+    const { Watch } = await import('./watch.js');
     const mode = modeSpecified ? modeArg : 'heal';
     if (mode !== 'heal' && mode !== 'strict') throw new FlowError('CONFIG_ERROR', 'Watch mode must be heal or strict');
     applyHeaded(ws.config, headed);
@@ -168,6 +217,7 @@ async function main() {
       process.stdout.write(`[${index + 1}/${flows.length}] ${name}\n`);
       try {
         if (ws.config.execution.runtime === 'e2e') {
+          const { runE2E } = await import('./e2e-runner.js');
           const result = await runE2E(ws, flow, candidate, undefined, {
             step: (text, status) => {
               if (status === 'running') return;
@@ -182,6 +232,7 @@ async function main() {
           );
           process.stdout.write(`  Report: ${result.viewer}\n  Log: ${result.logFile}\n  Trace: ${result.tracePath}\n`);
         } else {
+          const { Runner } = await import('./runner.js');
           const result = await new Runner(ws, candidate as Mode).run(flow);
           modelCalls += result.modelCalls;
           process.stdout.write(`  PASS · ${result.modelCalls} model calls\n`);

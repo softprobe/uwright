@@ -2,12 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import { generateText, Output } from 'ai';
 import type { Page } from 'playwright';
 import { z } from 'zod';
-import { modelFor, providerOptionsFor } from './ai-provider.js';
+import type { AgentPlan, SourceFile } from './agent-plan.js';
 import { withFavicon } from './favicon.js';
 import { type Config, FlowError } from './model.js';
+import type { SuiteSession } from './suite-watch.js';
 
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pause') }),
@@ -60,6 +60,11 @@ export class Watch {
   private started?: () => void;
   private rerun?: () => Promise<void>;
   private origin = '';
+  private code?: string;
+  private savePlan?: (content: string) => Promise<void>;
+  private running?: Promise<void>;
+  private suite?: SuiteSession;
+  private saving = false;
   private state: {
     status: string;
     current: string;
@@ -69,6 +74,11 @@ export class Watch {
     message: string;
     logs: string[];
     report?: string;
+    generated?: string | null;
+    verified?: boolean;
+    driver?: AgentPlan['driver'];
+    planning?: 'waiting' | 'preparing' | 'failed';
+    evidenceFile?: string;
   } = { status: 'starting', current: '', items: [], plan: [], ready: false, message: '', logs: [] };
   private readonly server = createServer((req, res) => {
     void this.handle(req, res).catch(() => {
@@ -79,14 +89,82 @@ export class Watch {
   private redact = (value: string) => value;
   constructor(
     private readonly source: string,
-    private readonly title: string,
+    public title: string,
     private readonly ai: Config['ai'],
   ) {}
+  setSuite(suite: SuiteSession) {
+    this.suite = suite;
+  }
+  caseResult() {
+    return structuredClone(this.state);
+  }
+  restoreCase(result: ReturnType<Watch['caseResult']>) {
+    this.state = structuredClone(result);
+    this.emit();
+  }
+  beginCase() {
+    this.startRequested = true;
+    this.state.status = 'running';
+    delete this.state.planning;
+    this.state.message = '';
+    this.emit();
+  }
+  resetSignal() {
+    this.controller = new AbortController();
+  }
   setRedactor(redact: (value: string) => string) {
-    this.redact = redact;
+    // Native execution supplies the active case's secrets. A suite already covers every case.
+    if (!this.suite?.running) this.redact = redact;
   }
   setRerun(rerun: () => Promise<void>) {
     this.rerun = rerun;
+  }
+  setPlanSave(save: (content: string) => Promise<void>) {
+    this.savePlan = save;
+  }
+  get active() {
+    return ['running', 'paused', 'pause requested', 'stopping'].includes(this.state.status);
+  }
+  private json(value: unknown) {
+    return JSON.stringify(value, (_, v) => (typeof v === 'string' ? this.redact(v) : v));
+  }
+  waiting(planning: 'waiting' | 'preparing' | 'failed', message: string, items: PlanInput[] = []) {
+    this.code = undefined;
+    this.startRequested = false;
+    this.paused = this.pauseRequested = false;
+    this.page = undefined;
+    this.latest = undefined;
+    if (!this.suite?.running) this.resetSignal();
+    this.state = {
+      status: 'starting',
+      current: '',
+      items: [],
+      plan: [],
+      ready: false,
+      planning,
+      message: this.redact(message),
+      logs: planning === 'failed' ? [...this.state.logs, this.redact(message)] : [],
+      generated: null,
+    };
+    this.plan(items, false);
+  }
+  review(plan: AgentPlan, files: SourceFile[], verified = false) {
+    this.code = this.json({ plan, files });
+    this.state.generated = hash(JSON.stringify(plan));
+    this.state.planning = undefined;
+    this.state.verified = verified;
+    this.state.driver = plan.driver;
+    this.state.message = verified
+      ? 'Every item passed verification. Review the code before starting a new run.'
+      : 'Review the generated code, then start the test.';
+    this.plan(plan.items.map(({ id, text, section, kind }) => ({ id, text, section, kind })));
+  }
+  evidence(file: string) {
+    this.state.evidenceFile = file;
+    this.log('Evidence: ' + file);
+  }
+  private launch() {
+    this.running = this.rerun!().catch((error) => this.fail(error));
   }
   async start(): Promise<string> {
     await new Promise<void>((resolve, reject) => {
@@ -99,11 +177,16 @@ export class Watch {
     return `${this.origin}/${this.token}/`;
   }
   async close() {
+    this.controller.abort();
+    this.resumed?.();
+    this.started?.();
+    await this.running;
+    await this.suite?.pending?.catch(() => {});
     for (const client of this.clients) client.end();
     await new Promise<void>((resolve, reject) => this.server.close((error) => (error ? reject(error) : resolve())));
   }
   async waitForViewer() {
-    if (!this.connected)
+    if (!this.connected && !this.suite)
       await new Promise<void>((resolve) => {
         this.viewerConnected = resolve;
       });
@@ -119,15 +202,20 @@ export class Watch {
     this.page = page;
     await page.screencast.start({
       size: page.viewportSize() ?? { width: 1280, height: 720 },
-      onFrame: (frame) => {
-        this.latest = frame.data;
-        const event = `event: frame\ndata: ${frame.data.toString('base64')}\n\n`;
-        for (const res of this.clients) if (!res.writableNeedDrain) res.write(event);
-      },
+      onFrame: (frame) => this.frame(frame.data),
     });
   }
+  frame(data: Buffer) {
+    if (!data?.length) return;
+    this.latest = data;
+    const event = `event: frame\ndata: ${data.toString('base64')}\n\n`;
+    for (const res of this.clients) if (!res.writableNeedDrain) res.write(event);
+  }
+  private stateEvent() {
+    return `data: ${this.json({ ...this.state, title: this.title, suite: this.suite?.state })}\n\n`;
+  }
   emit() {
-    const data = `data: ${JSON.stringify(this.state)}\n\n`;
+    const data = this.stateEvent();
     for (const res of this.clients) res.write(data);
   }
   plan(items: PlanInput[], ready = true) {
@@ -138,6 +226,7 @@ export class Watch {
       actions: [],
     }));
     this.state.ready = ready;
+    if (ready) delete this.state.planning;
     this.emit();
   }
   async boundary(text: string, id?: string, parentId?: string, kind: StepKind = 'step', section = 'steps') {
@@ -241,17 +330,43 @@ export class Watch {
     if (req.method === 'GET' && url.pathname === `${base}/events`) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
       this.clients.add(res);
-      res.write(`data: ${JSON.stringify(this.state)}\n\n`);
+      res.write(this.stateEvent());
       req.on('close', () => this.clients.delete(res));
       if (this.latest) res.write(`event: frame\ndata: ${this.latest.toString('base64')}\n\n`);
       this.connected = true;
       this.viewerConnected?.();
       return;
     }
+    if (
+      this.suite &&
+      req.method === 'GET' &&
+      url.searchParams.has('flow') &&
+      url.searchParams.get('flow') !== this.suite.state.selected
+    ) {
+      res.writeHead(409);
+      res.end('Selected case changed.');
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === `${base}/generated`) {
+      if (!this.code) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      res.end(this.code);
+      return;
+    }
     if (req.method === 'GET' && url.pathname === `${base}/source`) {
+      if (this.suite) {
+        const source = this.suite.source();
+        res.writeHead(source ? 200 : 404, { 'Content-Type': 'application/json' });
+        res.end(this.json(source ?? {}));
+        return;
+      }
       const content = await readFile(this.source, 'utf8');
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ content, revision: hash(content) }));
+      res.end(JSON.stringify({ content: this.savePlan ? this.redact(content) : content, revision: hash(content) }));
       return;
     }
     if (req.method === 'GET' && url.pathname.startsWith(`${base}/report/`)) {
@@ -275,6 +390,7 @@ export class Watch {
       res.end();
       return;
     }
+    req.setEncoding('utf8');
     let body = '';
     for await (const part of req) {
       body += String(part);
@@ -284,13 +400,55 @@ export class Watch {
         return;
       }
     }
-    const parsed = commandSchema.safeParse(JSON.parse(body));
+    let payload: { type?: string } | null;
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      res.writeHead(400);
+      res.end('Expected a JSON command.');
+      return;
+    }
+    if (this.suite) {
+      if (!['pause', 'resume', 'stop', 'click', 'key', 'text', 'scroll'].includes(payload?.type ?? '')) {
+        try {
+          const result = await this.suite.command(payload);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(this.json(result));
+        } catch (error) {
+          res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(this.redact(error instanceof Error ? error.message : 'Suite command failed.'));
+        }
+        return;
+      }
+      if (
+        !this.suite.running ||
+        (payload?.type !== 'stop' && (!this.active || this.signal.aborted || this.state.driver === 'maestro'))
+      ) {
+        res.writeHead(409);
+        res.end('This command is unavailable in the current suite state.');
+        return;
+      }
+    }
+    const parsed = commandSchema.safeParse(payload);
     if (!parsed.success) {
       res.writeHead(400);
       res.end();
       return;
     }
     const cmd = parsed.data;
+    if (this.savePlan) {
+      if (
+        cmd.type === 'suggest' ||
+        (this.state.driver === 'maestro' && ['pause', 'resume'].includes(cmd.type)) ||
+        (this.saving && (cmd.type === 'start' || cmd.type === 'rerun')) ||
+        (cmd.type === 'save' && (this.active || this.saving)) ||
+        (['pause', 'resume', 'stop'].includes(cmd.type) && !this.active)
+      ) {
+        res.writeHead(409);
+        res.end('This command is unavailable in the current plan state.');
+        return;
+      }
+    }
     if (cmd.type === 'pause') {
       this.pauseRequested = true;
       this.state.status = 'pause requested';
@@ -313,6 +471,7 @@ export class Watch {
       this.started = undefined;
       this.state.status = 'running';
       this.emit();
+      if (this.savePlan) this.launch();
     } else if (cmd.type === 'stop') {
       this.controller.abort();
       this.started?.();
@@ -328,11 +487,14 @@ export class Watch {
         return;
       }
       this.controller = new AbortController();
+      this.latest = undefined;
       this.pauseRequested = false;
       this.paused = false;
       this.startRequested = true;
       this.state = {
-        status: 'starting',
+        status: this.savePlan ? 'running' : 'starting',
+        generated: this.state.generated,
+        driver: this.state.driver,
         current: '',
         items: [],
         ready: false,
@@ -341,7 +503,7 @@ export class Watch {
           .map((item) => ({
             ...item,
             status: 'pending',
-            kind: item.section === 'expected outcome' ? 'check' : 'step',
+            kind: this.savePlan ? item.kind : item.section === 'expected outcome' ? 'check' : 'step',
             actions: [],
             detail: undefined,
           })),
@@ -349,10 +511,12 @@ export class Watch {
         logs: [],
       };
       this.emit();
-      void this.rerun().catch((error) => this.fail(error));
+      this.launch();
     } else if (cmd.type === 'suggest') {
       const recent = this.state.items.filter((item) => item.status === 'failed').slice(-1);
       try {
+        const { generateText, Output } = await import('ai');
+        const { modelFor, providerOptionsFor } = await import('./ai-provider.js');
         const output = await generateText({
           model: modelFor(this.ai, this.ai.compilerModel),
           output: Output.object({ schema: z.object({ assertion: z.string() }) }),
@@ -374,18 +538,47 @@ Recent failure: ${JSON.stringify(recent)}`,
         return;
       }
     } else if (cmd.type === 'save') {
-      const current = await readFile(this.source, 'utf8');
-      if (hash(current) !== cmd.revision) {
-        res.writeHead(409);
-        res.end('File changed since it was opened. Reload before saving.');
+      this.saving = true;
+      try {
+        const current = await readFile(this.source, 'utf8');
+        if (hash(current) !== cmd.revision) {
+          res.writeHead(409);
+          res.end('File changed since it was opened. Reload before saving.');
+          return;
+        }
+        if (this.savePlan && (current !== this.redact(current) || cmd.content !== this.redact(cmd.content))) {
+          res.writeHead(409);
+          res.end('Remove declared secret values in your local editor before saving.');
+          return;
+        }
+        if (this.savePlan) this.waiting('preparing', 'Saving Markdown…');
+        try {
+          await writeFile(this.source, cmd.content);
+        } catch {
+          const message = 'Could not save Markdown. Check file permissions and save again.';
+          if (this.savePlan) this.waiting('failed', message);
+          res.writeHead(500);
+          res.end(message);
+          return;
+        }
+        if (this.savePlan) {
+          try {
+            await this.savePlan(cmd.content);
+          } catch (error) {
+            // The write succeeded. Return its revision so another save can retry planning.
+            const reason = error instanceof Error ? error.message : String(error);
+            this.waiting('failed', 'Markdown saved. Could not prepare the plan. ' + reason);
+          }
+        } else {
+          this.state.message = 'Markdown saved. Changes apply on the next run.';
+          this.emit();
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ revision: hash(cmd.content) }));
         return;
+      } finally {
+        this.saving = false;
       }
-      await writeFile(this.source, cmd.content);
-      this.state.message = 'Markdown saved. Changes apply on the next run.';
-      this.emit();
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ revision: hash(cmd.content) }));
-      return;
     } else {
       if (!this.paused || !this.page) {
         res.writeHead(409);
@@ -407,8 +600,9 @@ Recent failure: ${JSON.stringify(recent)}`,
     res.end('{}');
   }
   private async html() {
-    const title = JSON.stringify(this.title).replace(/</g, '\\u003c');
     const template = await readFile(new URL('./templates/watch.html', import.meta.url), 'utf8');
-    return withFavicon(template.replace('__UWRIGHT_TITLE_JSON__', title));
+    if (!this.suite) return withFavicon(template);
+    const suite = await readFile(new URL('./templates/suite.html', import.meta.url), 'utf8');
+    return withFavicon(template.replace('<!-- suite -->', () => suite));
   }
 }

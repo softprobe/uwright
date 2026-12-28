@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -68,6 +69,66 @@ try {
   const inspection = await client.callTool({ name: 'uwright_inspect_screen', arguments: { urlOrDeepLink: '/' } });
   if (inspection.isError || !JSON.parse(inspection.content[0].text).treeText.includes('Inspection ready'))
     throw new Error(`Screen inspection failed: ${JSON.stringify(inspection)}`);
+
+  async function agent(name, args = {}, failed = false) {
+    const response = await client.callTool({ name: 'uwright_agent_' + name, arguments: args });
+    assert.equal(!!response.isError, failed, JSON.stringify(response));
+    return JSON.parse(response.content[0].text);
+  }
+  const flow = 'uwright/flows/inspection.flow.md';
+  const module = 'inspection.mjs';
+  const bindings = 'inspection.json';
+  const plan = 'inspection.plan.json';
+  await writeFile(path.join(dir, flow), '---\nname: Inspection\n---\n## Steps\n1. Open the app.\n## Expected Outcome\n- Inspection ready.');
+  await writeFile(path.join(dir, bindings), '[{"use":"open"},{"use":"inspect"}]');
+  await writeFile(path.join(dir, module), `
+    import assert from 'node:assert/strict';
+    export async function open({page}) { await page.goto('/'); return page.url(); }
+    export async function inspect({page}) {
+      const text = await page.innerText('h1');
+      assert.equal(text, 'Inspection ready');
+      return text;
+    }
+  `);
+  assert.deepEqual((await agent('drivers')).map(d => d.driver), ['playwright', 'e2e', 'maestro']);
+  assert.deepEqual((await agent('spec', {flow})).items.map(i => i.kind), ['action', 'check']);
+  const input = {flow, module, bindings, driver: 'playwright'};
+  await agent('plan', input);
+  const [reviewed] = (await agent('suite', {scope: flow, driver: input.driver})).results;
+  assert.ok(reviewed.passed);
+  assert.equal((await agent('evidence', {evidenceFile: reviewed.evidenceFile})).planHash, reviewed.planHash);
+  await agent('plan', {...input, out: plan});
+  assert.ok((await agent('validate', {plans: [plan]})).valid);
+  assert.deepEqual((await agent('diff', {plan})).changes, []);
+  const runResult = await agent('run', {plans: [plan]});
+  const [first] = runResult.results;
+  assert.ok(first.passed);
+  assert.equal(first.items[1].evidence, 'Inspection ready');
+  assert.deepEqual(await agent('evidence', {evidenceFile: first.evidenceFile}), first);
+
+  // Replace the module in the same server session. Never reuse cached imports
+  // or the previous passing verdict, even with the same module and export names.
+  await writeFile(path.join(dir, module), `
+    export async function open({page}) { await page.goto('/'); return page.url(); }
+    export function inspect() {}
+  `);
+  const next = 'changed.plan.json';
+  await agent('plan', {...input, out: next});
+  assert.ok((await agent('diff', {plan: next, previous: plan})).changes.some(change => change.key === module));
+  const [second] = (await agent('run', {plans: [next]}, true)).results;
+  assert.ok(!second.passed);
+  assert.match(second.items[1].error, /missing observation/);
+  assert.notEqual(second.evidenceFile, first.evidenceFile);
+
+  const mobile = {flow, module: 'inspection.yaml', injection: 'inspection.injection.ts', bindings, driver: 'maestro', out: 'mobile.plan.json'};
+  await writeFile(path.join(dir, mobile.module), 'appId: test.app\n---\n- launchApp\n- assertVisible: Inspection ready');
+  await writeFile(path.join(dir, mobile.injection), 'export function handle(): number { return 200; }');
+  await writeFile(path.join(dir, bindings), '[{"commands":1},{"commands":1}]');
+  assert.equal((await agent('plan', mobile)).plan.injection, mobile.injection);
+  assert.ok((await agent('validate', {plans: [mobile.out]})).valid);
+  assert.match((await agent('run', {plans: [mobile.out]}, true)).results[0].error, /requires a withMaestro host/);
+  await rm(path.join(dir, mobile.injection));
+  assert.equal((await agent('diff', {plan: mobile.out})).changes[0].after, null);
 
   process.stdout.write(`MCP connected, validated, and exercised ${names.length} tools.\n`);
 } finally {
