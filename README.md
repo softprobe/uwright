@@ -2,11 +2,36 @@
 
 Uwright makes browser testing easier to write and cheaper to run. Describe a user journey in Markdown. AI helps you create and update the test, while routine runs replay it without relying on AI to drive every step.
 
+With a coding agent, [author and run driver-native plans](AGENT.md) using the agent’s own reasoning. The `uwright agent` commands make no model calls. The standard `uwright run` and `watch` commands below continue to use the built-in AI compiler and locks by default.
+
+Use `npx uwright watch status.plan.json` to [review generated code and run a web plan live](AGENT.md#review-generated-code-and-run-a-plan-in-watch). This viewer serves the code locally. With a trusted observer and an isolated runner, you can [let your coding agent explore the app, run candidates and repair broken interactions on save](AGENT.md#explore-and-verify-on-save).
+
+## Manage a suite
+
+In a trusted workspace, run `npx uwright watch` without a file. The [suite layout](SUITES.md) uses one `.flow.md` file per case. Folders under `uwright/flows/` group related tests. Open a case, create one in a subfolder or fork an existing case. Save Markdown before running. [Review changed outcomes](SUITES.md#review-changes-to-success-criteria) before approving them. Saving a suite case writes the file without starting a test or calling a coding agent.
+
+Choose a case, folder or the whole suite. Watch runs cases one at a time, tracks each outcome and continues after failures. Stop ends the current run and skips remaining cases. Selecting a finished case restores its results and logs for this session. Keep the private Watch URL local.
+
+The built-in compiler uses your existing locks and AI settings. Choose Playwright, e2e or Maestro to inspect a saved plan and its generated files. Only run code you trust, including every module in a batch. Changing the coding agent affects the next generation request. It leaves existing implementations intact. Generation requires an explicitly configured author. A missing or changed plan blocks that case until reviewed again. Paired Arex files require an injection host. The [suite SDK](SUITES.md) accepts trusted authors and hosts.
+
+A trusted host can add a user-reviewed fork from a captured session. Pass the Markdown only after reviewing the source actions and sanitized traces. Creating a case never replaces another file. If your editor writes a new case directly, call `session.refresh()` to rediscover the tree.
+
+```ts
+import { watchSuite } from 'uwright';
+
+const session = await watchSuite();
+await session.createCase('uwright/flows/checkout/retry.flow.md', reviewedMarkdown);
+console.log(session.url);
+// On shutdown, await session.close().
+```
+
+Use `npx uwright watch <file.flow.md>` or `npx uwright watch <file.plan.json>` to open the dedicated single-test view.
+
 ## See it in action
 
 ![Edit a Markdown flow in Uwright, then watch it run live against Softprobe Blackbox Explorer](assets/uwright-markdown-live.gif)
 
-## Get started
+## Get started with the built-in AI compiler
 
 You need Node.js 22.22.3 or later, credentials for OpenAI or Google Gemini, and a web app to test. Uwright defaults to `gpt-6-luna` with OpenAI and `gemini-4-hydrogen` with Gemini. `npx` fetches Uwright when needed, and the first test run downloads Chromium automatically.
 
@@ -73,6 +98,76 @@ Heal mode reuses recorded actions and can ask the model to find a replacement wh
 The terminal shows flow and step progress, a final result summary, and run statistics. Detailed runtime messages are saved to `run.log` beside each run's artifacts. E2e runs also save an HTML report and a Playwright trace. A run stops on the first failure and reports how many flows were not run. For e2e runs, **inconclusive** means Uwright could not establish the requested result, for example because compilation, navigation, or a model-assisted check failed. A **failed** value comparison means the observed value differed from the captured value; review the evidence and instructions before attributing it to the app. A model-assisted check that cannot confirm the expectation is inconclusive, since a provider error or an ambiguous test can look like an app problem. Both failed and inconclusive runs exit nonzero. Passing means the recorded checks passed, not that every part of the app works.
 
 Watch lets you pause after a step, control the page, edit the Markdown, and ask the model to help clarify an assertion. Save the Markdown before selecting **Rerun**. Environment variables are read when watch starts. Restart it after changing them.
+
+## Run from Node.js
+
+Import the web runner from `uwright` in trusted test code. Give each run a fresh lifecycle when the test needs backend evidence or request interception. Markdown describes behavior and cannot import handlers.
+
+```ts
+import { runFlow } from 'uwright';
+
+await runFlow({
+  flow: 'uwright/flows/search.flow.md',
+  mode: 'strict',
+  async start({ context, baseURL }) {
+    const responses: number[] = [];
+    const onResponse = (response: import('playwright').Response) => {
+      if (response.url() === new URL('/api/search', baseURL).href) responses.push(response.status());
+    };
+    context.on('response', onResponse);
+    return {
+      beforeStep({ source, line, text }) {
+        console.log(source, line, text);
+      },
+      verify() {
+        if (responses.length !== 1 || responses[0] !== 200) throw new Error('Expected one successful search');
+      },
+      stop() {
+        context.off('response', onResponse);
+      },
+    };
+  },
+});
+```
+
+`runFlow` uses the workspace configuration, reports and locks. Choose `heal` to record or refresh a plan or `strict` to replay it. The promise resolves with a report or rejects on failure.
+
+- Uwright awaits `start({ root, flow, baseURL, context })` after preflight, before the first application request. `root` defaults to the current directory and is absolute in hooks. `flow` is relative to it. If startup throws, the starter must unwind its own partial setup.
+- The optional `beforeStep` runs before each authored item, including setup, nested skill invocations and postconditions, outcomes and teardown. It receives the live `page`, top-level `flow`, document `source`, `line`, `section`, one-based section `index`, `text`, `kind`, `id` and optional `parentId`.
+- After the flow succeeds, Uwright awaits `verify({ page })`. It awaits `stop()` exactly once for every started lifecycle, including on errors, before closing the managed browser. Verification and cleanup must both succeed for a passing run and a new lock. If the flow and cleanup both fail, the error includes both failures. Managed runs retain the original hook error as a cause for programmatic use. Log the redacted message, since the original cause may contain sensitive data.
+
+### Use existing Playwright actions and assertions
+
+With an isolated Playwright test fixture, call `runPlaywrightFlow` before navigating. Keep the first navigation in a step. The caller owns the page and context. This path uses no workspace config, AI, skill expansion or locks.
+
+```md
+---
+name: Search flights
+---
+## Steps
+1. Open the flight search.
+## Expected Outcome
+- The search form appears.
+```
+
+```ts
+import { expect, test } from '@playwright/test';
+import { runPlaywrightFlow } from 'uwright';
+
+test('search', async ({ page, baseURL }) => {
+  await runPlaywrightFlow({
+    flow: 'uwright/flows/search.flow.md',
+    baseURL: baseURL!,
+    page,
+    steps: {
+      'Open the flight search.': async ({ page }) => { await page.goto('/search'); },
+      'The search form appears.': async ({ page }) => { await expect(page.getByRole('form')).toBeVisible(); },
+    },
+  });
+});
+```
+
+Pass the same `start` hook here to verify backend behavior. Bind every setup, step, expected outcome and teardown item by its exact text, including punctuation and inline Markdown. Use distinct text for each. Uwright rejects missing, duplicate or stale bindings before starting and runs the callbacks in Markdown order. An assertion must throw or reject on failure.
 
 ## Organize your tests
 

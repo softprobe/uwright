@@ -42,6 +42,7 @@
       .count{font-size:11px;font-weight:700;color:#6a7b6e;background:#f2f5f0;border-radius:20px;padding:5px 9px;white-space:nowrap}
       .progress{height:4px;border-radius:4px;background:#edf1eb;margin-top:19px;overflow:hidden}
       .progress span{display:block;height:100%;width:0;background:#5c9a73;transition:width .3s}
+      .progress span.failed{background:#b34330}
       .plan-body{padding:10px 12px 16px;max-height:calc(100vh - 290px);min-height:250px;overflow:auto}
       ol,ul{list-style:none;margin:0;padding:0}
       #plan ol{margin-left:20px;border-left:1px solid #e6ebe4;padding-left:10px}
@@ -56,12 +57,15 @@
       .step-copy{min-width:0}
       .step-label{display:block;font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:#9aa69c;margin:1px 0 5px}
       .step-text{display:block;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-      .step-detail{display:block;color:#647568;margin-top:5px;font-size:11px;line-height:1.5}
+      .step-detail{display:block;color:#647568;margin-top:5px;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+      .step-evidence{margin:0 12px 7px 42px;color:#356d48;font-size:11px}
+      .step-evidence summary{font-weight:650;cursor:pointer}
+      .step-evidence pre{white-space:pre-wrap}
       .passed .step-detail,.passed .step-label{color:#356d48}
       .failed .step-detail,.failed .step-label{color:#a14337}
       .running .step-label{color:#315f84}
       .actions{margin:0 12px 7px 42px;color:#829085;font-size:11px;line-height:1.5}
-      .actions li{padding:3px 0}
+      .actions li{padding:3px 0;overflow-wrap:anywhere}
       .empty-plan{padding:24px 12px;color:#8b978c;font-size:12px;line-height:1.5}
       .plan-footer{border-top:1px solid #edf0eb;padding:14px 20px}
       .text-button{background:none;border:0;color:#47745b;font-size:12px;font-weight:700;padding:4px 0}
@@ -74,6 +78,7 @@
       .badge{display:inline-flex;align-items:center;gap:7px;border-radius:20px;background:#f1f4ef;color:#758176;padding:6px 10px;font-size:11px;font-weight:700;text-transform:capitalize;white-space:nowrap}
       .badge:before{content:"";width:7px;height:7px;background:#aeb9af;border-radius:50%}
       .badge.running:before,.badge.starting:before{background:#6ca07b}
+      .badge.failed{color:#913729;background:#fcf1ef}
       .badge.failed:before{background:#d27b6c}
       .badge.passed:before{background:#4f986a}
       .workspace-body{padding:22px}
@@ -85,10 +90,48 @@
       .screen-empty strong{display:block;color:#627468;font-size:13px;margin-bottom:6px}
       .screen img{display:none;width:100%;height:auto;outline:none}
       .screen.has-frame img{display:block}
+      .screen.maestro img{object-fit:contain;max-height:70vh}
+      .screen.maestro:not(.has-frame)::before{content:"Maestro device view";color:#627468;font-size:13px}
       .screen.has-frame .screen-empty{display:none}
       .screen.paused{box-shadow:0 0 0 3px #b9d8c2}
-      .editor{display:none}
-      .editor.open{display:block}
+      #generated [hidden]{display:none}
+      #generated{color:#36473e;font-size:12px}
+      #generated button:focus-visible,#generated :is(select,input,pre):focus-visible{outline:2px solid #579070;outline-offset:1px}
+      #code-wait{color:#607265;padding:28px 0}
+      #code-wait.problem,.empty-plan.problem{background:#fcf1ef;color:#913729;padding:13px;border-radius:8px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+      .review-head,.code-tools,.binding-top,.code-modes{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      .review-head,.code-tools{justify-content:space-between;margin-bottom:14px}
+      .code-modes{gap:2px;background:#f1f4f0;border-radius:8px;padding:3px}
+      .code-modes button{background:transparent;border:none;border-radius:6px;color:#54665b;font-weight:650;padding:7px 11px}
+      .code-modes button[aria-pressed="true"]{background:white;color:#24553e;box-shadow:0 1px 4px #213a2e22}
+      #code-plan{border:1px solid #dfe7e0;border-radius:9px;max-height:470px;overflow:auto}
+      #code-plan li{padding:15px 17px;overflow-wrap:anywhere}
+      #code-plan li+li{border-top:1px solid #e5ebe5}
+      .binding-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;font-size:13px;line-height:1.5}
+      .binding-top .dot{font-weight:650;background:#f4f7f3;color:#536e5c}
+      #code-plan .binding{border:none;border-radius:5px;color:#24583f;background:#eaf3ec;font:600 12px ui-monospace,monospace;padding:6px 9px}
+      #code-plan .binding:hover{background:#dcece0}
+      .binding-args{margin:9px 0 0 31px;display:flex;gap:6px 18px;flex-wrap:wrap;font:12px/1.6 ui-monospace,monospace;color:#4f6056}
+      .binding-args b{color:#314998;font-weight:600;white-space:pre-wrap}
+      .code-tools{gap:8px;margin-bottom:10px}
+      #code-file,#code-search{padding:7px 9px;min-width:0;max-width:100%;border:1px solid #dce5dc;border-radius:6px;background:white;color:#354a3a;font:12px ui-monospace,monospace}
+      #code-file{flex:1 1 170px;text-overflow:ellipsis}
+      #code-search{width:180px}
+      #code-count{font-variant-numeric:tabular-nums;color:#65776b}
+      #code-source{margin:0;position:relative;max-height:410px;overflow:auto;border:1px solid #e2e8e2;border-radius:8px;background:#f8faf8;color:#2c3e36;padding:11px 0;font:13px/20px ui-monospace,SFMono-Regular,monospace;tab-size:2;white-space:normal;overflow-wrap:anywhere}
+      .code-line{display:block;white-space:pre-wrap;padding:0 12px 0 53px;position:relative;min-height:20px}
+      .code-line:before{content:attr(data-line);position:absolute;left:0;width:38px;text-align:right;color:#738277;font-size:11px;line-height:20px;user-select:none}
+      .code-line.match{background:#dff0e4;box-shadow:inset 3px 0 #40805d}
+      .token-string{color:#216748}
+      .token-keyword{color:#77409b;font-weight:600}
+      .token-value{color:#2c54af}
+      .token-comment{color:#67776b}
+      @media(max-width:1000px){
+        .workspace-head{flex-wrap:wrap;gap:6px;padding-block:8px}
+        .tabs{min-height:40px;gap:15px}
+        .binding-top{grid-template-columns:auto 1fr}
+        .binding-top .binding{grid-column:2;justify-self:start}
+      }
       .editor textarea{display:block;width:100%;min-height:420px;resize:vertical;border:1px solid #e1e8df;border-radius:8px;background:#fafbf9;color:#334438;padding:16px;font:12px/1.7 ui-monospace,SFMono-Regular,monospace}
       .editor-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
       .clarification{display:none;padding:18px 22px;border-top:1px solid #edf0eb;background:#fafcf9}
@@ -105,11 +148,13 @@
       .lower pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:#6e7e71;font:11px/1.5 ui-monospace,monospace}
       a{color:#47745b;font-size:12px;font-weight:700}
       #report:empty{display:none}
+      #report{font-size:11px;max-width:65%;color:#617265;overflow-wrap:anywhere}
       @media(max-width:850px){.shell{padding:26px 20px 40px}
       .layout{grid-template-columns:1fr}
+      .progress span.failed{background:#b34330}
       .plan-body{max-height:400px;min-height:0}
       .heading{align-items:flex-start;flex-direction:column}
-      .screen{min-height:240px}
+      .screen{min-height:240px}}
       @media(max-width:500px){.topbar{padding:0 20px}
       .crumb,.divider,.local{display:none}
       .shell{padding:24px 14px}
@@ -117,6 +162,27 @@
       .workspace-head{padding:0 16px}
       .controls{gap:6px}
       h1{font-size:25px}
+      .code-modes button{padding:7px}
+      .workspace-head .tabs{gap:10px}
+      #code-plan li{padding:12px}
+      .binding-args{margin-left:0}
+      }
+      #outcome-review{width:min(640px,94vw);max-height:88dvh;border:1px solid #dce6dc;border-radius:15px;padding:24px;color:#29382e;box-shadow:0 30px 70px #142d2130;overflow-wrap:anywhere}
+      #outcome-review::backdrop{background:#13231d60}
+      #outcome-title{font-size:20px}
+      #outcome-reason{font-size:13px;line-height:1.55;color:#526158;margin-bottom:18px}
+      #outcome-criteria{display:grid;gap:10px}
+      #outcome-criteria section{border-radius:9px;padding:14px;background:#eaf4ed;color:#235a3b;font-size:13px;line-height:1.5;min-width:0}
+      #outcome-criteria .previous{background:#fdf0eb;color:#823f32}
+      #outcome-criteria ol{list-style:decimal;white-space:pre-wrap;padding-left:1.4em}
+      #outcome-criteria li{margin-top:6px}
+      #outcome-review .controls{margin-top:22px;justify-content:flex-end}
+      #outcome-discard{margin-right:auto}
+      #outcome-discard[hidden]{display:none}
+      #outcome-failure{white-space:pre-wrap;overflow-wrap:anywhere;color:#8a3023;background:#fff1ee;border-radius:8px;font-size:13px;line-height:1.55;margin-bottom:14px;padding:14px}
+      #outcome-failure:empty{display:none}
+      #outcome-failure strong{display:block;margin-bottom:6px}
+      #outcome-failure b{display:inline-block;min-width:78px}
     </style>
   </head>
   <body>
@@ -164,8 +230,9 @@
             </div>
           </div>
           <div class="plan-body">
+            <p id="outcome-note" class="empty-plan" hidden>Driver assertions only. These outcomes have no independent checks.</p>
             <ol id="plan"></ol>
-            <p id="empty-plan" class="empty-plan">Preparing your test plan…</p>
+            <p id="empty-plan" class="empty-plan" role="alert">Preparing your test plan…</p>
           </div>
           <div class="plan-footer">
             <button id="clarify" class="text-button">
@@ -181,17 +248,21 @@
                 class="tab active"
                 role="tab"
                 aria-selected="true"
+                aria-controls="live-panel"
               >
                 Live view
               </button>
-              <button id="edit" class="tab" role="tab" aria-selected="false">
+              <button id="edit" class="tab" role="tab" aria-selected="false" aria-controls="editor" tabindex="-1">
                 Markdown
+              </button>
+              <button id="generated-tab" class="tab" role="tab" aria-selected="false" aria-controls="generated" tabindex="-1" hidden>
+                Generated Code
               </button>
             </div>
             <span id="status" class="badge">Connecting…</span>
           </div>
           <div class="workspace-body">
-            <div id="live-panel">
+            <div id="live-panel" role="tabpanel" aria-labelledby="live-tab">
               <div class="context">
                 <div>
                   <h2 id="current">Waiting for browser</h2>
@@ -200,10 +271,11 @@
                   </p>
                 </div>
               </div>
+              <div id="outcome-failure" role="alert"></div>
               <div class="screen" id="screen">
                 <div class="screen-empty">
-                  <strong>Waiting for the application</strong>The live browser
-                  will appear here.
+                  <div id="live-waiting"><strong>Waiting for the application</strong>The live browser will appear here.</div>
+                  <div id="live-finished" hidden><strong>Run finished</strong>Review step evidence and logs, or run again to watch live.</div>
                 </div>
                 <img
                   id="video"
@@ -212,11 +284,11 @@
                 />
               </div>
             </div>
-            <div class="editor" id="editor">
+            <div class="editor" id="editor" role="tabpanel" aria-labelledby="edit" hidden>
               <div class="context">
                 <div>
                   <h2>Test Markdown</h2>
-                  <p class="muted">
+                  <p class="muted" id="edit-hint">
                     Edit the source of your test. Changes apply on the next run.
                   </p>
                 </div>
@@ -229,6 +301,31 @@
               <div class="editor-actions">
                 <span class="muted">Review your changes before saving.</span>
                 <button id="save" class="btn primary">Save Markdown</button>
+              </div>
+            </div>
+            <div id="generated" role="tabpanel" aria-labelledby="generated-tab" hidden>
+              <div id="code-wait" role="status"></div>
+              <div id="code-review" hidden>
+                <div class="review-head">
+                  <div class="code-modes" role="group" aria-label="Review">
+                    <button id="code-overview" aria-pressed="true">Test plan</button>
+                    <button id="code-driver" aria-pressed="false">Driver</button>
+                    <button id="code-injection" aria-pressed="false" hidden>Arex injection TS</button>
+                    <button id="code-json" aria-pressed="false">Plan JSON</button>
+                  </div>
+                  <button id="code-start" class="text-button" hidden>View start hook ↗</button>
+                </div>
+                <ol id="code-plan" aria-label="Plan bindings"></ol>
+                <div id="code-view" hidden>
+                  <div class="code-tools">
+                    <select id="code-file" aria-label="Source file"></select>
+                    <input id="code-search" type="search" placeholder="Find in file" aria-label="Find in file" spellcheck="false" />
+                    <span id="code-count" role="status"></span>
+                    <button id="code-prev" class="text-button" aria-label="Previous match">↑</button>
+                    <button id="code-next" class="text-button" aria-label="Next match">↓</button>
+                  </div>
+                  <pre id="code-source" aria-label="Source code" tabindex="0"></pre>
+                </div>
               </div>
             </div>
           </div>
@@ -262,30 +359,116 @@
         </section>
       </div>
     </main>
+    <dialog id="outcome-review" aria-labelledby="outcome-title">
+      <div class="eyebrow" id="outcome-flow"></div>
+      <h2 id="outcome-title">Review expected outcomes</h2>
+      <p id="outcome-reason"></p>
+      <div id="outcome-criteria"></div>
+      <div class="controls">
+        <button class="text-button" id="outcome-discard">Discard edits</button>
+        <button class="btn" id="outcome-edit" autofocus>Keep editing</button>
+        <button class="btn primary" id="outcome-approve">Approve and save</button>
+      </div>
+    </dialog>
+    <!-- suite -->
     <script>
-      const title = __UWRIGHT_TITLE_JSON__;
-      document.querySelector("#title").textContent = title;
       const $ = (s) => document.querySelector(s);
+      const commandError = (message) => {
+        if (suite) suite.error(message);
+        else $("#message").textContent = message;
+      };
       let paused = false,
         revision = "",
         queue = Promise.resolve(),
         lastCheck = "",
         selectedId = "";
+      function reviewOutcomes(change) {
+        const dialog = $("#outcome-review");
+        const generating = change.action === "generate";
+        const previous = JSON.stringify(change.before) !== JSON.stringify(change.after) && change.before.length;
+        $("#outcome-flow").textContent = change.flow;
+        $("#outcome-reason").textContent = change.reason ||
+          "These outcomes determine when this test passes. Review the changes before saving.";
+        const group = (title, values, style) => {
+          const section = element("section", "", style);
+          const list = element("ol", "");
+          list.append(...values.map(text => element("li", text)));
+          section.append(element("strong", title), list);
+          return section;
+        };
+        const criteria = $("#outcome-criteria");
+        criteria.replaceChildren();
+        if (previous) criteria.append(group("Before", change.before, "previous"));
+        criteria.append(group(previous ? "Proposed" : "Expected outcomes", change.after));
+        $("#outcome-edit").textContent = generating ? "Cancel" : "Keep editing";
+        $("#outcome-discard").hidden = generating;
+        $("#outcome-approve").textContent = change.action === "save and generate" ?
+          "Approve, save and generate" : "Approve and " + change.action;
+        return new Promise(resolve => {
+          dialog.returnValue = "";
+          dialog.onclose = () => resolve(dialog.returnValue);
+          $("#outcome-approve").onclick = () => dialog.close("approve");
+          $("#outcome-discard").onclick = () => dialog.close("discard");
+          $("#outcome-edit").onclick = () => dialog.close();
+          dialog.showModal();
+        });
+      }
+      function stepText(item) {
+        if (item.kind !== "check") return item.text;
+        const suffix = item.text.match(/\s*\x60\s*(\{.*\})\s*\x60\s*$/s);
+        if (!suffix) return item.text;
+        try {
+          const assertion = JSON.parse(suffix[1]);
+          if (assertion.check || assertion.visible)
+            return item.text.slice(0, suffix.index).trim() || assertion.visible || assertion.check;
+        } catch {}
+        return item.text;
+      }
+      function renderOutcomeFailure(steps) {
+        const panel = $("#outcome-failure");
+        panel.replaceChildren();
+        const index = steps.findIndex(item => item.outcome?.status === "failed");
+        if (index < 0) return;
+        const item = steps[index];
+        const { expected, observed, error } = item.outcome;
+        const requirement = stepText(item);
+        const wanted = expected?.visible !== undefined ?
+          expected.visible + (expected.selector ? " in " + expected.selector : "") : requirement;
+        // Some host errors contain both labels. Only split an explicit pair.
+        const reported = error?.match(/^Expected\b.+?[.\n]\s*Observed\b:?\s+(.+)$/is)?.[1];
+        const observation = observed || reported || error;
+        const field = (title, value) => {
+          const row = element("div", "");
+          row.append(element("b", title), document.createTextNode(value));
+          return row;
+        };
+        const detail = !observed && !reported && /^Expected\b/i.test(error || "");
+        panel.append(element("strong", "Step " + (index+1) + " failed · " + (expected?.check || requirement)),
+          field("Expected", wanted), field(detail ? "Details" : "Observed", observation || "No observation returned"));
+      }
       const send = (payload) => {
         const task = queue.then(async () => {
           try {
-            const r = await fetch("command", {
+            const post = data => fetch("command", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
+              body: JSON.stringify(data),
             });
+            let r = await post(payload);
+            if (r.status === 409 && r.headers.get("Content-Type")?.startsWith("application/json")) {
+              const {review} = await r.json();
+              const choice = await reviewOutcomes(review);
+              if (choice === "discard") return {discarded:true};
+              if (choice !== "approve") return null;
+              r = await post({...payload,approval:review.approval,snapshot:review.snapshot});
+            }
             if (!r.ok) {
-              $("#message").textContent = await r.text();
+              commandError(await r.text());
               return null;
             }
             return r.json();
           } catch {
-            $("#message").textContent = "Connection lost. Please try again.";
+            commandError("Connection lost. Please try again.");
             return null;
           }
         });
@@ -295,6 +478,7 @@
         );
         return task;
       };
+      let suite;
       const events = new EventSource("events");
       events.addEventListener("frame", (e) => {
         $("#video").src = "data:image/jpeg;base64," + e.data;
@@ -302,17 +486,44 @@
       });
       events.onmessage = (e) => {
         const s = JSON.parse(e.data);
+        if (s.suite) {
+          suite ??= suiteWorkspace();
+          suite.select(s.suite);
+        }
+        $("#title").textContent = s.title;
+        updateReview(s.generated);
+        const maestro = s.driver === "maestro";
+        $("#screen").classList.toggle("maestro", maestro);
+        $(".screen-empty").hidden = maestro;
+        $("#video").alt = maestro ? "Live Maestro target" : "Live application under test";
+        const problem = s.planning === "failed";
+        const planning = { failed: "Plan failed", waiting: "Waiting", preparing: "Preparing" }[s.planning];
+        const retry = "Correct the problem and save Markdown again, or load a new plan.";
+        const notice = problem ? s.message + "\n\n" + retry : s.message;
+        $("#empty-plan").classList.toggle("problem", problem);
+        $("#empty-plan").textContent = planning ? notice : "Preparing your test plan…";
+        $("#edit-hint").textContent = problem ? retry : planning || s.verified ? s.message : "Edit the source of your test. Changes apply on the next run.";
+        if (s.generated === null) {
+          $("#code-wait").classList.toggle("problem", problem);
+          $("#code-wait").textContent = notice;
+        }
         paused = s.status === "paused";
         const done = ["passed", "failed", "inconclusive", "stopped"].includes(s.status);
+        $("#live-waiting").hidden = done;
+        $("#live-finished").hidden = !done;
         $("#status").textContent =
-          s.status === "starting"
+          planning || (s.status === "starting"
             ? s.ready
-              ? "Ready"
+              ? s.verified ? "Verified" : "Ready"
               : "Preparing"
-            : s.status;
-        $("#status").className = "badge " + s.status;
+            : s.status);
+        $("#status").className = "badge " + (problem ? "failed" : s.status);
+        if (s.priorRevision && done) {
+          $("#status").className = "badge";
+          $("#status").textContent = "Previous version";
+        }
         $("#current").textContent =
-          s.current ||
+          s.current || planning || (maestro && s.status === "running" && "Running Maestro…") ||
           (s.status === "starting"
             ? "Ready when you are"
             : s.status === "passed"
@@ -324,20 +535,29 @@
                   : s.status === "stopped"
                     ? "Test stopped"
                     : "Preparing your test");
-        $("#message").textContent = s.message;
-        $("#logs").textContent = s.logs.join("\\n");
+        if (s.priorRevision) $("#current").textContent = done ? "Run again to test saved changes" :
+          "Previous version · " + $("#current").textContent;
+        $("#outcome-note").hidden = !s.driverOnly;
+        $("#message").textContent = problem ? "" : s.message;
+        $("#logs").textContent = s.logs.join("\n");
         $("#start").hidden = s.status !== "starting" || done;
         $("#start").disabled = !s.ready;
         $("#resume").hidden = !paused;
-        $("#pause").hidden = paused || s.status === "starting" || done;
+        $("#pause").hidden = maestro || paused || s.status === "starting" || done;
         $("#pause").disabled = ["pause requested", "stopping"].includes(
           s.status,
         );
-        $("#stop").hidden = done;
+        const agent = s.generated !== undefined;
+        $(".plan-footer").hidden = agent;
+        $("#stop").hidden = done || (agent && s.status === "starting");
+        $("#save").disabled = agent && (saving || (!done && s.status !== "starting"));
         $("#stop").disabled = s.status === "stopping";
         $("#rerun").hidden = !done;
         $("#screen").classList.toggle("paused", paused);
-        $("#hint").textContent = paused
+        if (planning) $("#hint").textContent = problem ? retry : s.message;
+        else if (maestro) $("#hint").textContent = done ? s.message || "See each command result in the test plan." :
+          s.ready && s.status === "starting" ? "Review the YAML, then start the test." : "Command results appear when Maestro finishes.";
+        else $("#hint").textContent = paused
           ? "Manual control is active. Click the page, then type or scroll."
           : s.status === "starting"
             ? "Review the plan, then start your test."
@@ -351,8 +571,10 @@
           : 0;
         $("#count").textContent = complete + " / " + roots.length + " complete";
         $("#progress").style.width = percent + "%";
+        $("#progress").classList.toggle("failed", s.status === "failed" || s.plan.some(item => item.status === "failed"));
         $(".progress").setAttribute("aria-valuenow", String(percent));
         $("#empty-plan").hidden = roots.length > 0;
+        const expanded = new Set(Array.from($("#plan").querySelectorAll("details[open]"), e => e.dataset.step));
         const renderStep = (item, index) => {
           const li = document.createElement("li");
           const button = document.createElement("button");
@@ -380,13 +602,25 @@
             item.status;
           const text = document.createElement("span");
           text.className = "step-text";
-          text.textContent = item.text;
+          text.textContent = stepText(item);
           copy.append(label, text);
+          if (item.outcome?.status === "unreviewed")
+            copy.append(element("span", "No independent check", "step-detail"));
+          if (item.outcome?.status === "passed")
+            copy.append(element("span", "Independent check passed", "step-detail"));
+          li.append(button);
           if (item.detail) {
-            const detail = document.createElement("span");
-            detail.className = "step-detail";
-            detail.textContent = item.detail;
-            copy.append(detail);
+            let structured;
+            if (item.status === "passed" && (item.detail.startsWith("{") || item.detail.startsWith("["))) {
+              try { structured = JSON.stringify(JSON.parse(item.detail), null, 2); } catch {}
+            }
+            if (structured) {
+              const evidence = element("details", "", "step-evidence");
+              evidence.dataset.step = item.id;
+              evidence.open = expanded.has(item.id);
+              evidence.append(element("summary", "Evidence"), element("pre", structured, "step-detail"));
+              li.append(evidence);
+            } else copy.append(element("span", item.detail, "step-detail"));
           }
           button.append(dot, copy);
           button.onclick = () => {
@@ -398,7 +632,6 @@
               .forEach((el) => el.classList.remove("selected"));
             button.classList.add("selected");
           };
-          li.append(button);
           if (item.actions.length) {
             const list = document.createElement("ul");
             list.className = "actions";
@@ -418,7 +651,9 @@
           return li;
         };
         $("#plan").replaceChildren(...roots.map(renderStep));
+        renderOutcomeFailure(s.plan);
         $("#report").replaceChildren();
+        if (s.evidenceFile) $("#report").textContent = "Evidence · " + s.evidenceFile;
         if (s.report) {
           const a = document.createElement("a");
           a.href = s.report;
@@ -426,12 +661,23 @@
           a.textContent = "Open saved report ↗";
           $("#report").append(a);
         }
+        suite?.render(s);
       };
-      $("#start").onclick = () => send({ type: "start" });
+      $("#start").onclick = () => {
+        if (!$("#generated").hidden) showTab($("#live-tab"));
+        send({ type: "start" });
+      };
       $("#pause").onclick = () => send({ type: "pause" });
       $("#resume").onclick = () => send({ type: "resume" });
       $("#stop").onclick = () => send({ type: "stop" });
-      $("#rerun").onclick = () => send({ type: "rerun" });
+      $("#rerun").onclick = () => {
+        if ($("#screen").classList.contains("maestro")) {
+          $("#screen").classList.remove("has-frame");
+          $("#video").removeAttribute("src");
+        }
+        if (!$("#generated").hidden) showTab($("#live-tab"));
+        send({ type: "rerun" });
+      };
       const video = $("#video");
       video.onclick = (e) => {
         if (!paused) return;
@@ -472,13 +718,204 @@
           });
         }
       };
-      const showTab = (editing) => {
-        $("#live-panel").hidden = editing;
-        $("#editor").classList.toggle("open", editing);
-        $("#edit").classList.toggle("active", editing);
-        $("#live-tab").classList.toggle("active", !editing);
-        $("#edit").setAttribute("aria-selected", String(editing));
-        $("#live-tab").setAttribute("aria-selected", String(!editing));
+      const tabs = document.querySelectorAll(".tab");
+      function showTab(active) {
+        for (const tab of tabs) {
+          const selected = tab === active;
+          tab.classList.toggle("active", selected);
+          tab.setAttribute("aria-selected", String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+          document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+        }
+      }
+      $(".tabs").onkeydown = (e) => {
+        const visible = [...tabs].filter((tab) => !tab.hidden);
+        const i = visible.indexOf(e.target);
+        const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: -1 }[e.key];
+        if (typeof next !== "number") return;
+        e.preventDefault();
+        const tab = visible[(next + visible.length) % visible.length];
+        tab.focus();
+        tab.click();
+      };
+
+      let generated, review, saving = false;
+      const source = $("#code-source"), file = $("#code-file"), search = $("#code-search");
+      const element = (tag, text, className = "") => {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        node.className = className;
+        return node;
+      };
+      // Color the original text without parsing source as markup or running it.
+      function codeLine(text, index) {
+        const line = element("span", "", "code-line");
+        line.dataset.line = index + 1;
+        const tokens = /\/\/.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:const|let|export|import|from|function|async|await|return|if|else|switch|case|throw|true|false|null)\b|\b\d+(?:\.\d+)?\b/g;
+        let pos = 0;
+        for (const match of text.matchAll(tokens)) {
+          const value = match[0];
+          const kind = value.startsWith("//") ? "comment" : /^["']/.test(value) ? "string" : /^\d/.test(value) ? "value" : "keyword";
+          line.append(text.slice(pos, match.index), element("span", value, "token-" + kind));
+          pos = match.index + value.length;
+        }
+        line.append(text.slice(pos));
+        return line;
+      }
+      let matches = [], current = 0;
+      function seek(delta = 0) {
+        source.querySelector(".match")?.classList.remove("match");
+        const count = matches.length;
+        current = count ? (current + delta + count) % count : 0;
+        $("#code-count").textContent = search.value ? (count ? (current + 1) + " / " + count : "No matches") : "";
+        $("#code-prev").disabled = $("#code-next").disabled = count < 2;
+        const line = matches[current];
+        if (line) {
+          line.classList.add("match");
+          const above = source.children[Math.max(0, Number(line.dataset.line) - 5)];
+          source.scrollTop = Math.max(above.offsetTop - 3, line.offsetTop - source.clientHeight / 2);
+        }
+      }
+      function find() {
+        const query = search.value.toLowerCase();
+        matches = query ? [...source.children].filter((line) => line.textContent.toLowerCase().includes(query)) : [];
+        current = 0;
+        seek();
+      }
+      search.oninput = find;
+      search.onkeydown = (event) => {
+        if (event.key === "Enter") seek(event.shiftKey ? -1 : 1);
+      };
+      $("#code-next").onclick = () => seek(1);
+      $("#code-prev").onclick = () => seek(-1);
+      function showSource(content, query = "") {
+        const nodes = [];
+        content.split("\n").forEach((text, i) => {
+          if (i) nodes.push("\n");
+          nodes.push(codeLine(text, i));
+        });
+        source.replaceChildren(...nodes);
+        source.scrollTop = 0;
+        search.value = query;
+        find();
+      }
+      function mode(active) {
+        for (const button of document.querySelectorAll(".code-modes button"))
+          button.setAttribute("aria-pressed", String(button === active));
+        $("#code-view").hidden = active === $("#code-overview");
+        $("#code-plan").hidden = !$("#code-view").hidden;
+        file.hidden = review.plan.driver === "maestro" || active !== $("#code-driver");
+      }
+      file.onchange = () => showSource(review.files.find((f) => f.path === file.value).content);
+      $("#code-overview").onclick = () => mode($("#code-overview"));
+      $("#code-driver").onclick = () => {
+        mode($("#code-driver"));
+        file.onchange();
+      };
+      $("#code-injection").onclick = () => {
+        mode($("#code-injection"));
+        showSource(review.files.find(entry => entry.path === review.plan.injection).content);
+      };
+      $("#code-json").onclick = () => {
+        mode($("#code-json"));
+        showSource(JSON.stringify(review.plan, null, 2));
+      };
+      function declaration(name) {
+        const content = review.files.find((f) => f.path === review.plan.module).content;
+        for (const line of content.split("\n")) {
+          const match = line.match(/^\s*export\s+(?:async\s+)?((?:function|const|let|var)\s+([\w$]+)\s*[(=]?)/);
+          if (match?.[2] === name) return match[1];
+        }
+      }
+      function jump(name) {
+        file.value = review.plan.module;
+        mode($("#code-driver"));
+        const entry = review.files.find((f) => f.path === file.value);
+        showSource(entry.content, declaration(name) || name);
+        source.focus({ preventScroll: true });
+      }
+      $("#code-start").onclick = () => jump("start");
+      function bindingRow({ text, binding }, i) {
+        const item = element("li", "");
+        const top = element("div", "", "binding-top");
+        const label = binding.commands ? binding.commands + (binding.commands === 1 ? " command" : " commands") : binding.use;
+        const button = element("button", label + " ↗", "binding");
+        button.setAttribute("aria-label", "View " + (binding.commands ? label : "handler " + label) + " for step " + (i + 1));
+        button.onclick = () => {
+          if (!binding.commands) return jump(binding.use);
+          jump("");
+          const offset = review.plan.items.slice(0, i).reduce((sum, entry) => sum + entry.binding.commands, 0);
+          matches = review.files[0].commandLines.slice(offset, offset + binding.commands)
+            .map(line => source.children[line - 1]);
+          current = 0;
+          seek();
+        };
+        top.append(element("span", i + 1, "dot"), element("span", text), button);
+        item.append(top);
+        const args = element("div", "", "binding-args");
+        const values = binding.args && typeof binding.args === "object" && !Array.isArray(binding.args)
+          ? Object.entries(binding.args) : [["args", binding.args]];
+        for (const [name, value] of values) {
+          if (value === undefined) continue;
+          const pair = element("span", name + " ");
+          pair.append(element("b", JSON.stringify(value)));
+          args.append(pair);
+        }
+        if (args.childElementCount) item.append(args);
+        return item;
+      }
+      async function loadReview() {
+        if (!generated || review) return;
+        const version = generated;
+        $("#code-wait").textContent = "Loading the plan…";
+        try {
+          const response = await fetch(suite ? suite.url("generated") : "generated");
+          if (!response.ok) throw new Error();
+          const data = await response.json();
+          if (version !== generated) return;
+          review = data;
+          const { plan, files } = data;
+          const maestro = plan.driver === "maestro";
+          $("#code-driver").textContent = maestro ? "Maestro YAML" : (plan.driver === "playwright" ? "Playwright" : plan.driver) + " driver";
+          $("#code-start").hidden = maestro || !declaration("start");
+          $("#code-injection").hidden = !plan.injection;
+          file.replaceChildren(...files.filter((f) => f.path !== plan.injection).map((f) => new Option(f.path, f.path)));
+          file.value = plan.module;
+          $("#code-plan").replaceChildren(...plan.items.map(bindingRow));
+          mode($("#code-overview"));
+          $("#code-wait").hidden = true;
+          $("#code-review").hidden = false;
+        } catch {
+          if (version !== generated) return;
+          review = undefined;
+          $("#code-wait").textContent = "Could not load this plan. Reopen Generated Code to try again.";
+        }
+      }
+      function updateReview(version) {
+        if (version === generated) return;
+        generated = version;
+        review = undefined;
+        $("#generated-tab").hidden = version === undefined;
+        if (version === null) {
+          $("#screen").classList.remove("has-frame");
+          $("#video").removeAttribute("src");
+        }
+        $("#code-review").hidden = true;
+        $("#code-wait").hidden = false;
+        $("#code-wait").classList.remove("problem");
+        $("#code-plan").replaceChildren();
+        source.replaceChildren();
+        file.replaceChildren();
+        matches = [];
+        search.value = "";
+        if (!$("#generated").hidden) {
+          if (version === undefined) showTab($("#live-tab"));
+          else loadReview();
+        }
+      }
+      $("#generated-tab").onclick = () => {
+        showTab($("#generated-tab"));
+        loadReview();
       };
       const edit = async () => {
         if (!revision) {
@@ -493,17 +930,24 @@
             return;
           }
         }
-        showTab(true);
+        showTab($("#edit"));
       };
       $("#edit").onclick = edit;
-      $("#live-tab").onclick = () => showTab(false);
+      $("#live-tab").onclick = () => showTab($("#live-tab"));
       $("#save").onclick = async () => {
+        saving = true;
+        $("#save").disabled = true;
         const result = await send({
           type: "save",
           content: $("#source").value,
           revision,
         });
-        if (result) revision = result.revision;
+        if (result?.discarded) {
+          revision = "";
+          await edit();
+        } else if (result) revision = result.revision;
+        saving = false;
+        $("#save").disabled = generated !== undefined && !$("#pause").hidden;
       };
       $("#clarify").onclick = () => {
         $("#claim").value = lastCheck;
@@ -532,7 +976,8 @@
           return;
         }
         $("#source").value = content.replace(before, after);
-        showTab(true);
+        $("#source").dispatchEvent(new Event("input"));
+        showTab($("#edit"));
         $("#message").textContent =
           "Suggestion inserted in editor only. Review it before saving.";
       };
